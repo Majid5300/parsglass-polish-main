@@ -1,0 +1,27 @@
+[Unit]
+Description=ParsGlass (API + Static Frontend) — single Node process
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/parsglass/server
+EnvironmentFile=/var/www/parsglass/server/.env
+Environment=NODE_ENV=production
+# ── سرو مستقیم روی پورت 80 (بدون nginx) ──
+# این خط PORT فایل .env را override می‌کند تا سایت مستقیم روی http://IP بالا بیاید.
+# اگر می‌خواهی پشت nginx روی 3001 اجرا شود، این خط را کامنت کن.
+Environment=PORT=80
+
+# اجرای بک‌اند با tsx (بدون نیاز به build سرور)
+ExecStart=/usr/bin/env node --import tsx src/index.ts
+
+Restart=always
+RestartSec=3
+# اجازه‌ی bind به پورت‌های زیر 1024 بدون root (اگر با یوزر غیرروت اجرا می‌کنی)
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+StandardOutput=append:/var/log/parsglass.log
+StandardError=append:/var/log/parsglass.log
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,33 @@
+# ═══════════════════════════════════════════════════════════════════
+#  Dockerfile.backend — اجرای API با Fastify روی Node.js (پورت 3001)
+#  کاملاً آفلاین: image فقط از mirror آروان‌کلاد، بدون npm install
+#
+#  مهم: چون node_modules تو روی «ویندوز» نصب شده، از tsx/esbuild در
+#  runtime استفاده نمی‌کنیم (باینری native ویندوزی داخل لینوکس کار نمی‌کند).
+#  به‌جایش کد از قبل به JS کامپایل شده (server/dist) و مستقیم با node اجرا می‌شود.
+#  همه‌ی dependency های runtime (fastify, pg, drizzle, bcryptjs, ...) خالص JS
+#  هستند و روی لینوکس بدون مشکل اجرا می‌شوند.
+# ═══════════════════════════════════════════════════════════════════
+FROM docker.arvancloud.ir/node:20-alpine
+
+WORKDIR /app
+
+# dependency های از قبل نصب‌شده (دستی آپلود می‌شوند — بدون npm install)
+COPY server/node_modules ./node_modules
+COPY server/package.json ./package.json
+
+# کد بک‌اند از قبل کامپایل‌شده (JS) + منبع (برای مرجع) + migrationها
+COPY server/dist ./dist
+COPY server/src ./src
+COPY server/drizzle ./drizzle
+COPY server/tsconfig.json ./tsconfig.json
+
+ENV NODE_ENV=production
+ENV PORT=3001
+ENV HOST=0.0.0.0
+ENV UPLOADS_DIR=/app/uploads
+
+EXPOSE 3001
+
+# اول migration دیتابیس (idempotent) بعد اجرای سرور Fastify
+CMD ["sh", "-c", "node dist/scripts/migrate.js && node dist/index.js"]

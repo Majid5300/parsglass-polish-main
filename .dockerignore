@@ -1,0 +1,7 @@
+# فقط node_modules ریشه را از build context حذف کن (فرانت از قبل build شده)
+/node_modules
+.git
+.tanstack
+*.log
+# خروجی SSR بلااستفاده
+dist/server

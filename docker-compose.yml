@@ -1,0 +1,67 @@
+# ═══════════════════════════════════════════════════════════════════
+#  docker-compose.yml — ParsGlass (کاملاً آفلاین، فقط mirror آروان‌کلاد)
+#  3 سرویس: db (PostgreSQL) + backend (Fastify) + frontend (nginx)
+#  اجرا:  docker compose build   سپس   docker compose up -d
+#  هیچ npm install ای اجرا نمی‌شود.
+# ═══════════════════════════════════════════════════════════════════
+
+services:
+  db:
+    image: docker.arvancloud.ir/postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: parsglass
+      POSTGRES_USER: parsglass
+      # رمز خام (بدون URL-encode) چون اینجا متغیر محیطی است نه connection string
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-M@jid5300bbbb}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parsglass -d parsglass"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    restart: unless-stopped
+    environment:
+      # نکته: کاراکتر @ در رمز باید در connection string به %40 تبدیل شود
+      DATABASE_URL: postgres://parsglass:M%40jid5300bbbb@db:5432/parsglass
+      JWT_SECRET: ${JWT_SECRET:-c7414cb81efa536c9d9de713469b5f711922b6b176a17e3c8a43f97f00dc4029976ae871077ec3e786362b6c970dc49f}
+      PORT: 3001
+      HOST: 0.0.0.0
+      CORS_ORIGIN: "*"
+      UPLOADS_DIR: /app/uploads
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://87.248.145.52}
+      ADMIN_PHONE: ${ADMIN_PHONE:-09352703505}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-M@jid5300bbbb}
+      SMS_PROVIDER: ${SMS_PROVIDER:-mock}
+      SMSIR_API_KEY: ${SMSIR_API_KEY:-}
+      SMSIR_LINE_NUMBER: ${SMSIR_LINE_NUMBER:-}
+      KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:-}
+      KAVENEGAR_SENDER: ${KAVENEGAR_SENDER:-10008663}
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-80}:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+    driver: local
+  uploads_data:
+    driver: local
