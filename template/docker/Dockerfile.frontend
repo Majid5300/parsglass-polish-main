@@ -1,0 +1,48 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Frontend — TanStack Start SPA, built here and served by a small nginx.
+#
+#  Same offline contract as the backend: `npm ci --offline` resolves only from
+#  docker/npm-cache/, which prepare-offline.mjs fills with linux/musl/x64
+#  artifacts (rollup, tailwind oxide and lightningcss all ship native musl
+#  binaries that the build needs).
+#
+#  This container is not published to the host — the `nginx` service in front
+#  of it is the only thing bound to a port.
+# ─────────────────────────────────────────────────────────────────────────────
+ARG NODE_IMAGE=node:22-alpine
+ARG NGINX_IMAGE=nginx:1.27-alpine
+
+# ── build ────────────────────────────────────────────────────────────────────
+FROM ${NODE_IMAGE} AS build
+WORKDIR /app
+
+COPY docker/npm-cache /npm-cache
+COPY package.json package-lock.json ./
+RUN npm ci --offline --cache /npm-cache --no-audit --no-fund
+
+COPY tsconfig.json vite.config.ts ./
+COPY scripts ./scripts
+COPY public ./public
+COPY src ./src
+
+# Baked into the bundle at build time. The default keeps the API same-origin,
+# which is what the nginx service in front of both containers provides.
+ARG VITE_API_BASE_URL=/api
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+
+# `npm run build` also runs scripts/postbuild.mjs, which materialises
+# dist/client/index.html from the SPA shell.
+RUN npm run build
+
+# ── runtime ──────────────────────────────────────────────────────────────────
+FROM ${NGINX_IMAGE} AS runtime
+
+COPY docker/nginx/frontend.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist/client /usr/share/nginx/html
+
+EXPOSE 80
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
+  CMD wget -q --spider http://127.0.0.1/ || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]

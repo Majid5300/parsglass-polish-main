@@ -1,0 +1,20 @@
+# Build context hygiene. node_modules must NOT be copied in: the Dockerfiles
+# install from docker/npm-cache with `npm ci --offline`, and a host-built
+# node_modules (Windows binaries) would break the Alpine runtime.
+node_modules
+server/node_modules
+dist
+server/dist
+.output
+.tanstack
+.nitro
+.git
+.env
+.env.*
+!.env.example
+*.log
+server/uploads
+
+# The saved base images are loaded with `docker load`, never sent to the
+# daemon as build context — several hundred MB of pure waste otherwise.
+docker/images.tar

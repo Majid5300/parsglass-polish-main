@@ -1,0 +1,109 @@
+# ═══════════════════════════════════════════════════════════════════════════
+#  Four services: db · backend · frontend · nginx
+#
+#  Offline deployment, in order:
+#    1. On the machine WITH internet:  npm run offline:prepare
+#    2. Zip this whole folder and copy it to the server
+#    3. On the server:  docker load -i docker/images.tar
+#    4. On the server:  cp .env.example .env  &&  edit it
+#    5. On the server:  docker compose up -d --build
+#
+#  Step 3 is required because a `--build` still needs the FROM base images, and
+#  an air-gapped host cannot pull them. Nothing else touches the network.
+#
+#  Compose substitutes ${VARS} below from the single `.env` file sitting next
+#  to this one — that is the only env file it reads, which is why frontend and
+#  backend variables both live there.
+# ═══════════════════════════════════════════════════════════════════════════
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE:-postgres:16-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      # Raw password — this is an env var, not a URL, so it is NOT url-encoded.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # No published port: the database is reachable only from the compose
+    # network. Uncomment for local debugging, never on the VPS.
+    # ports:
+    #   - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      # Host MUST be the compose service name `db`, never localhost — inside a
+      # container localhost is the container itself. If the password contains
+      # reserved characters (@ : / ?) they must be percent-encoded HERE, since
+      # this one is a URL.
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (32+ random chars)}
+      PORT: 3001
+      HOST: 0.0.0.0
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      UPLOADS_DIR: /app/uploads
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      ADMIN_PHONE: ${ADMIN_PHONE:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SHIPPING_FLAT_RATE: ${SHIPPING_FLAT_RATE:-45000}
+      FREE_SHIPPING_THRESHOLD: ${FREE_SHIPPING_THRESHOLD:-2000000}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      SMS_PROVIDER: ${SMS_PROVIDER:-mock}
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.frontend
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.27-alpine}
+        # Same-origin by default; nginx routes /api to the backend.
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    restart: unless-stopped
+    # Intentionally no `ports`: reachable only through the nginx service.
+
+  nginx:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.nginx
+      args:
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.27-alpine}
+    restart: unless-stopped
+    environment:
+      # Substituted into the config at container start. Requests arriving with
+      # any other Host header are dropped (444) by the default server block.
+      SERVER_NAME: ${SERVER_NAME:?set SERVER_NAME in .env to your real domain}
+      # Restrict envsubst to this one variable so nginx's own $host,
+      # $remote_addr, $proxy_add_x_forwarded_for etc. are left intact.
+      NGINX_ENVSUBST_FILTER: "SERVER_NAME"
+    ports:
+      - "${APP_PORT:-80}:80"
+    depends_on:
+      - backend
+      - frontend
+
+volumes:
+  postgres_data:
+    driver: local
+  uploads_data:
+    driver: local

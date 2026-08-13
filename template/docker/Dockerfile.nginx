@@ -1,0 +1,26 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Edge nginx — reverse proxy and the only service published to the host.
+#
+#  The config ships as a template so the real domain comes from the single root
+#  .env rather than being baked into an image. The stock nginx entrypoint runs
+#  envsubst over /etc/nginx/templates/*.template on start, writing the result to
+#  /etc/nginx/conf.d/.
+#
+#  Nothing is downloaded here, so this stage works offline as long as the nginx
+#  base image has been loaded from docker/images.tar.
+# ─────────────────────────────────────────────────────────────────────────────
+ARG NGINX_IMAGE=nginx:1.27-alpine
+
+FROM ${NGINX_IMAGE}
+
+# The stock config ships its own default server on :80; ours replaces it.
+RUN rm -f /etc/nginx/conf.d/default.conf
+
+COPY docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+
+EXPOSE 80
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
+  CMD nginx -t || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]

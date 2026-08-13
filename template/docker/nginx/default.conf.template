@@ -1,0 +1,74 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Edge nginx — the only container bound to a host port.
+#
+#  This file is a TEMPLATE. The stock nginx image runs envsubst over
+#  /etc/nginx/templates/*.template at container start, so ${SERVER_NAME} is
+#  replaced with the value from the root .env before nginx ever parses it.
+#  Only the variables listed in NGINX_ENVSUBST_FILTER (see docker-compose.yml)
+#  are substituted — nginx's own $host, $remote_addr and friends survive.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Anything arriving with a Host header we don't recognise is dropped without a
+# response. This is the whole reason not to write `server_name _;`: a wildcard
+# server serves the site to ANY hostname pointed at this IP, which hands
+# someone else's domain your storefront and lets it be indexed under theirs.
+server {
+    listen 80 default_server;
+    server_name _;
+    return 444;
+}
+
+server {
+    listen 80;
+    server_name ${SERVER_NAME};
+
+    # Product image uploads go through this proxy.
+    client_max_body_size 25M;
+
+    # Keep the server version out of responses.
+    server_tokens off;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml font/woff2;
+
+    # REST API → backend container.
+    location /api/ {
+        proxy_pass         http://backend:3001/api/;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+
+    # Uploaded images are served by the backend from its uploads volume.
+    location /uploads/ {
+        proxy_pass       http://backend:3001/uploads/;
+        proxy_set_header Host $host;
+        expires          30d;
+        add_header       Cache-Control "public, immutable";
+    }
+
+    location = /health {
+        proxy_pass       http://backend:3001/health;
+        proxy_set_header Host $host;
+        access_log       off;
+    }
+
+    # Everything else is the SPA, served by the frontend container.
+    location / {
+        proxy_pass         http://frontend:80;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+}

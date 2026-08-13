@@ -1,0 +1,79 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Backend — Fastify + Drizzle + Postgres, compiled to plain JS.
+#
+#  OFFLINE BUILD CONTRACT
+#  Every `npm ci` below runs with `--offline`, resolving exclusively from the
+#  `docker/npm-cache/` directory that `scripts/prepare-offline.mjs` populates on
+#  the internet-connected machine. `--offline` (rather than `--prefer-offline`)
+#  is deliberate: a missing package must fail the build loudly instead of
+#  silently reaching for the network and hanging on an air-gapped VPS.
+#
+#  The cache is populated for linux/musl/x64, so sharp resolves its prebuilt
+#  @img/sharp-linuxmusl-x64 + @img/sharp-libvips-linuxmusl-x64 binaries from
+#  the cache and never compiles libvips from source.
+#
+#  Base images are not pulled at build time either — load them once from the
+#  image bundle: `docker load -i docker/images.tar`.
+# ─────────────────────────────────────────────────────────────────────────────
+ARG NODE_IMAGE=node:22-alpine
+
+# ── deps ─────────────────────────────────────────────────────────────────────
+FROM ${NODE_IMAGE} AS deps
+WORKDIR /app
+
+COPY docker/npm-cache /npm-cache
+COPY server/package.json server/package-lock.json ./
+
+# Full tree (incl. devDependencies) so tsc can compile in the next stage.
+RUN npm ci --offline --cache /npm-cache --no-audit --no-fund
+
+# ── build ────────────────────────────────────────────────────────────────────
+FROM ${NODE_IMAGE} AS build
+WORKDIR /app
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY server/package.json server/tsconfig.json ./
+COPY server/src ./src
+
+RUN npx tsc -p tsconfig.json
+
+# ── prod-deps ────────────────────────────────────────────────────────────────
+# A second, production-only install so the runtime image carries no compiler.
+FROM ${NODE_IMAGE} AS prod-deps
+WORKDIR /app
+
+COPY docker/npm-cache /npm-cache
+COPY server/package.json server/package-lock.json ./
+
+RUN npm ci --omit=dev --offline --cache /npm-cache --no-audit --no-fund
+
+# ── runtime ──────────────────────────────────────────────────────────────────
+FROM ${NODE_IMAGE} AS runtime
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    PORT=3001 \
+    HOST=0.0.0.0 \
+    UPLOADS_DIR=/app/uploads
+
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY server/package.json ./package.json
+# Migrations are read at runtime by dist/scripts/migrate.js, so they ship as
+# SQL files rather than being compiled in.
+COPY server/drizzle ./drizzle
+
+# The uploads volume mounts here; create it up front and hand it to the
+# unprivileged user the image already provides.
+RUN mkdir -p /app/uploads && chown -R node:node /app
+USER node
+
+EXPOSE 3001
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+  CMD node -e "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+# Migrate, then seed (both idempotent), then serve. This is what makes a bare
+# `docker compose up -d --build` produce a working, populated database with no
+# manual step on the server.
+CMD ["sh", "-c", "node dist/scripts/migrate.js && node dist/scripts/seed.js && node dist/index.js"]
