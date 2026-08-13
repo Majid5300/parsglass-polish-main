@@ -1,0 +1,21 @@
+node_modules
+dist
+.output
+.tanstack
+.nitro
+.vinxi
+*.log
+
+# Local env — never commit real secrets. Ship .env.example instead.
+.env
+.env.*
+!.env.example
+
+# Offline deployment bundle artifacts (built by scripts/prepare-offline.mjs
+# on the machine that HAS internet, then zipped up with the project).
+docker/npm-cache/*
+!docker/npm-cache/.gitkeep
+docker/images.tar
+
+# Runtime uploads when running the API outside Docker
+server/uploads
