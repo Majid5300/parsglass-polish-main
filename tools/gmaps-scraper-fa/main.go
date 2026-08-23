@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/gosom/google-maps-scraper/bundledpw"
 	"github.com/gosom/google-maps-scraper/runner"
 	"github.com/gosom/google-maps-scraper/runner/databaserunner"
 	"github.com/gosom/google-maps-scraper/runner/filerunner"
@@ -18,6 +19,11 @@ import (
 )
 
 func main() {
+	// Must run before anything touches Playwright: if a browser/driver is
+	// bundled next to the exe, use it instead of letting Playwright try to
+	// download one over the network.
+	bundledpw.Apply()
+
 	ctx, cancel := context.WithCancel(context.Background())
 
 	runner.Banner()
