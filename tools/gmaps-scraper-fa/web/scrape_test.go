@@ -1,7 +1,9 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -64,6 +66,83 @@ func postForm(t *testing.T, srv *Server, form url.Values) *httptest.ResponseReco
 	srv.scrape(rec, req)
 
 	return rec
+}
+
+// postMultipartForm posts fields exactly the way a browser encodes
+// `fetch('/scrape', {method: 'POST', body: new FormData(form)})` -- i.e.
+// what app.js actually sends -- as opposed to postForm's
+// application/x-www-form-urlencoded body, which no real submission through
+// the UI ever produces.
+func postMultipartForm(t *testing.T, srv *Server, fields map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	var buf bytes.Buffer
+
+	mw := multipart.NewWriter(&buf)
+
+	for k, v := range fields {
+		if err := mw.WriteField(k, v); err != nil {
+			t.Fatalf("WriteField(%q): %v", k, err)
+		}
+	}
+
+	if err := mw.Close(); err != nil {
+		t.Fatalf("close multipart writer: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/scrape", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+
+	rec := httptest.NewRecorder()
+	srv.scrape(rec, req)
+
+	return rec
+}
+
+func TestScrapeAcceptsMultipartFormData(t *testing.T) {
+	repo := &memRepo{}
+	svc := NewService(repo, t.TempDir())
+
+	srv, err := New(svc, ":0")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	rec := postMultipartForm(t, srv, map[string]string{
+		"name":     "test-multipart",
+		"city":     "تهران",
+		"category": "کافه",
+		"maxtime":  "5m",
+		"depth":    "10",
+		"proxies":  "",
+	})
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for a multipart/form-data submission (what the browser actually sends), got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if len(repo.jobs) != 1 {
+		t.Fatalf("expected 1 job to be created, got %d", len(repo.jobs))
+	}
+
+	for _, job := range repo.jobs {
+		if job.Name != "test-multipart" {
+			t.Fatalf("name = %q, want %q", job.Name, "test-multipart")
+		}
+
+		want := []string{"کافه تهران"}
+		if len(job.Data.Keywords) != len(want) || job.Data.Keywords[0] != want[0] {
+			t.Fatalf("keywords = %v, want %v", job.Data.Keywords, want)
+		}
+
+		if job.Data.Depth != 10 {
+			t.Fatalf("depth = %d, want 10", job.Data.Depth)
+		}
+
+		if job.Data.MaxTime.String() != "5m0s" {
+			t.Fatalf("maxTime = %v, want 5m0s", job.Data.MaxTime)
+		}
+	}
 }
 
 func TestScrapeBuildsCityCategoryCrossProduct(t *testing.T) {

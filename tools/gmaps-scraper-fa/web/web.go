@@ -276,8 +276,16 @@ func (s *Server) scrape(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := r.ParseForm()
-	if err != nil {
+	// app.js submits the form as multipart/form-data (the browser's default
+	// encoding for a FormData body), which ParseForm alone cannot read — it
+	// only parses application/x-www-form-urlencoded bodies and the URL query
+	// string. ParseMultipartForm falls back to ParseForm internally, so this
+	// also still works for plain urlencoded submitters (e.g. API clients);
+	// ErrNotMultipart just means the fallback already populated r.Form.
+	const maxFormMemory = 10 << 20 // 10MB
+
+	err := r.ParseMultipartForm(maxFormMemory)
+	if err != nil && !errors.Is(err, http.ErrNotMultipart) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 
 		return
