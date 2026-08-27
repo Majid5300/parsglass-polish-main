@@ -44,6 +44,15 @@ func NormalizeIranPhone(raw string) (normalized string, ok bool) {
 		raw = raw[:idx]
 	}
 
+	// Whether the source text itself marked this as an international number
+	// (a leading "+"). This disambiguates a genuine "+98..." country code
+	// from a mobile number that merely starts with the digits 9 and 8 --
+	// e.g. Rightel's real 0989 prefix, written without its leading 0 as
+	// "9891234567", would otherwise be misparsed as "98" (country code) +
+	// "91234567" (8-digit remainder), silently dropping the leading 9 of
+	// the actual subscriber number.
+	hasPlus := strings.HasPrefix(strings.TrimSpace(raw), "+")
+
 	raw = digitReplacer.Replace(raw)
 
 	digits := extractDigits(raw)
@@ -51,7 +60,7 @@ func NormalizeIranPhone(raw string) (normalized string, ok bool) {
 		return "", false
 	}
 
-	subscriber, matched := stripKnownPrefix(digits)
+	subscriber, matched := stripKnownPrefix(digits, hasPlus)
 	if !matched {
 		subscriber = digits
 	}
@@ -81,11 +90,19 @@ func extractDigits(s string) string {
 // when no known prefix was found, in which case digits is assumed to
 // already be a bare subscriber number (e.g. "912xxxxxxx" without the
 // leading 0).
-func stripKnownPrefix(digits string) (subscriber string, matched bool) {
+//
+// The "98" country code is only stripped when hasPlus (the source text had
+// a leading "+") or the digits themselves start with the unambiguous "00"
+// international dialing prefix. Without either signal, "98" at the start
+// of a bare digit string is not necessarily a country code -- e.g. Rightel's
+// real mobile prefix is 0989, so "9891234567" written without its leading 0
+// is a complete, valid subscriber number, not "98" (country code) +
+// "91234567" (a truncated one).
+func stripKnownPrefix(digits string, hasPlus bool) (subscriber string, matched bool) {
 	switch {
 	case strings.HasPrefix(digits, "0098"):
 		return strings.TrimPrefix(digits[4:], "0"), true
-	case strings.HasPrefix(digits, "98"):
+	case hasPlus && strings.HasPrefix(digits, "98"):
 		return strings.TrimPrefix(digits[2:], "0"), true
 	case strings.HasPrefix(digits, "0"):
 		return digits[1:], true

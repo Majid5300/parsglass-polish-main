@@ -119,7 +119,7 @@ func buildSplitJobs(
 // found) and rejects degenerate boxes (e.g. all results at the same point).
 func paddedBoundingBox(minLat, minLon, maxLat, maxLon float64) (grid.BoundingBox, bool) {
 	const (
-		paddingRatio = 0.2
+		paddingRatio  = 0.2
 		minPaddingDeg = 0.01 // roughly 1km
 	)
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/mattn/go-runewidth"
 	"golang.org/x/term"
 
+	"github.com/gosom/google-maps-scraper/bundledpw"
 	"github.com/gosom/google-maps-scraper/internal/proxyconfig"
 	"github.com/gosom/google-maps-scraper/s3uploader"
 	"github.com/gosom/google-maps-scraper/tlmt"
@@ -156,6 +158,19 @@ func ParseConfig() *Config {
 	flag.BoolVar(&cfg.Version, "version", false, "returns the version of the tool")
 
 	flag.Parse()
+
+	// A relative -data-folder (the default, "webdata") is anchored to the
+	// executable's own directory rather than the current working directory.
+	// Windows sets the CWD to the exe's folder on a normal double-click, but
+	// not when launched from a desktop shortcut with a different "Start in"
+	// folder or from a terminal in some other directory -- either of which
+	// would otherwise scatter a user's job history and CSV/vCard output
+	// across different, hard-to-find folders between runs.
+	if !filepath.IsAbs(cfg.DataFolder) {
+		if exeDir, err := bundledpw.ExecutableDir(); err == nil {
+			cfg.DataFolder = filepath.Join(exeDir, cfg.DataFolder)
+		}
+	}
 
 	if cfg.Version {
 		info, ok := debug.ReadBuildInfo()

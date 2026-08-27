@@ -43,7 +43,7 @@ const (
 // download-on-demand behaviour still applies when the bundle isn't present
 // (e.g. a plain `go run .` during development).
 func Apply() {
-	exeDir, err := executableDir()
+	exeDir, err := ExecutableDir()
 	if err != nil {
 		return
 	}
@@ -52,9 +52,15 @@ func Apply() {
 	setIfDirExists(envDriverPath, filepath.Join(exeDir, driverSubdir))
 }
 
-// executableDir returns the directory containing the running executable,
+// ExecutableDir returns the directory containing the running executable,
 // resolving symlinks so a shortcut or junction doesn't change the answer.
-func executableDir() (string, error) {
+// It is also used (outside this package) to anchor the default data folder
+// to the executable's own location rather than the current working
+// directory, which otherwise varies depending on how the exe was launched
+// (double-click vs. a shortcut with a different "Start in" folder vs. a
+// terminal) and would scatter a user's job history/output across different
+// folders between runs.
+func ExecutableDir() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
