@@ -45,6 +45,12 @@ cross-compile: ## cross compiles the application
 build: ## builds the application (default: playwright)
 	go build -o bin/$(APP_NAME) .
 
+build-windows-fa: ## cross-compiles the Persian Windows build (exe only, no bundled browser)
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/gmaps-fa.exe .
+
+verify-playwright-bundle: ## checks a bundled browser/+driver/ tree for placeholder/corrupt executables (usage: make verify-playwright-bundle BUNDLE_DIR=path/to/bundle)
+	scripts/verify-playwright-bundle.sh $(BUNDLE_DIR)
+
 docker: ## builds docker image with playwright (default)
 	docker build -t $(APP_NAME):$(VERSION) .
 
