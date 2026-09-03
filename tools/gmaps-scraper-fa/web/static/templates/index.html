@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>استخراج شماره تلفن کسب‌وکارها از گوگل‌مپ</title>
+    <link rel="stylesheet" href="/static/css/main.css">
+    <script src="/static/js/app.js" defer></script>
+</head>
+<body>
+    <div class="app-container">
+        <header>
+            <h1>استخراج شماره تلفن کسب‌وکارها از گوگل‌مپ</h1>
+            <nav>
+                <a href="/api/docs" target="_blank" rel="noopener noreferrer">مستندات API</a>
+            </nav>
+            <div class="github-section">
+                <p>این ابزار بر پایه‌ی پروژه‌ی متن‌باز gosom/google-maps-scraper ساخته شده است.</p>
+                <a href="https://github.com/gosom/google-maps-scraper" class="github-button">
+                <svg height="16" width="16" viewBox="0 0 16 16">
+                    <path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/>
+                  </svg>
+                  ستاره‌دادن در گیت‌هاب
+                </a>
+            </div>
+            <div id="sponsor-section" class="sponsor-section">
+                <button class="sponsor-close" onclick="hideSponsor()">×</button>
+                <p class="sponsor-text">
+                    برای جلوگیری از بلاک‌شدن توسط گوگل، تعداد درخواست‌های هم‌زمان
+                    عمداً پایین نگه داشته شده و بین درخواست‌ها تأخیر تصادفی وجود دارد.
+                    برای نتایج زیاد، صبور باشید.
+                </p>
+            </div>
+        </header>
+        <main>
+            <div class="sidebar">
+                <div id="error-container" class="error-message"></div>
+                <form id="scrape-form">
+                    <fieldset>
+                        <legend>مشخصات جستجو</legend>
+                        <div class="form-group">
+                            <label for="name">نام وظیفه (اختیاری):</label>
+                            <input type="text" id="name" name="name" value="{{.Name}}" placeholder="مثلاً: کافه‌های تهران">
+                        </div>
+                        <div class="form-group">
+                            <label for="city">شهر / شهرستان:</label>
+                            <textarea id="city" name="city" rows="4" placeholder="هر شهر در یک خط، مثلاً:&#10;تهران&#10;اصفهان">{{.City}}</textarea>
+                            <p class="field-hint">برای چند شهر هم‌زمان، هر شهر را در یک خط جدا بنویسید.</p>
+                        </div>
+                        <div class="form-group">
+                            <label for="category">صنف / دسته‌بندی کسب‌وکار:</label>
+                            <textarea id="category" name="category" rows="4" placeholder="هر صنف در یک خط، مثلاً:&#10;نانوایی&#10;آرایشگاه زنانه">{{.Category}}</textarea>
+                            <p class="field-hint">برای چند صنف هم‌زمان، هر صنف را در یک خط جدا بنویسید.</p>
+                        </div>
+                        <div id="query-estimate" class="query-estimate" aria-live="polite"></div>
+                    </fieldset>
+
+                    <details class="expandable-section">
+                        <summary>تنظیمات پیشرفته</summary>
+                        <fieldset>
+                            <div class="form-group">
+                                <label for="depth">عمق جستجو (تعداد اسکرول در نتایج):</label>
+                                <input type="number" step="1" min="1" id="depth" name="depth" value="{{.Depth}}">
+                            </div>
+                            <div class="form-group">
+                                <label for="maxtime">حداکثر زمان اجرا (مثلاً 15m یا 1h):</label>
+                                <input type="text" id="maxtime" name="maxtime" value="{{.MaxTime}}">
+                            </div>
+                            <div class="form-group checkbox">
+                                <input type="checkbox" id="email" name="email" {{if .Email}}checked{{end}}>
+                                <label for="email">تلاش برای استخراج ایمیل از وب‌سایت کسب‌وکار</label>
+                            </div>
+                            <div class="form-group">
+                                <label for="proxies">پروکسی (اختیاری، هر خط یک پروکسی):</label>
+                                <p class="field-hint">
+                                    مثال‌ها:<br>
+                                    HTTPS با نام‌کاربری/رمز: https://user:pass@myproxy.local:443<br>
+                                    HTTP با نام‌کاربری/رمز: http://user:pass@myproxy.local:443<br>
+                                    SOCKS5 بدون احراز هویت: socks5://127.0.0.1:8000
+                                </p>
+                                <textarea id="proxies" name="proxies" rows="4">{{.ProxiesString}}</textarea>
+                            </div>
+                        </fieldset>
+                    </details>
+
+                    <button type="submit">شروع جستجو</button>
+                </form>
+            </div>
+            <div class="content">
+                <div id="spinner" class="spinner"></div>
+                <table id="job-table">
+                    <thead>
+                        <tr>
+                            <th>شناسه</th>
+                            <th>نام وظیفه</th>
+                            <th>تاریخ</th>
+                            <th>وضعیت</th>
+                            <th>عملیات</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- job rows are loaded and refreshed by app.js -->
+                    </tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+    <div id="map-modal-container"></div>
+</body>
+</html>
